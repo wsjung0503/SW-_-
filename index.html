@@ -1,0 +1,1248 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SmartNote AI - 오답노트 & 유사 문제 생성기</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'Noto Sans KR', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        brand: {
+                            50: '#f5f3ff',
+                            100: '#ede9fe',
+                            200: '#ddd6fe',
+                            500: '#8b5cf6',
+                            600: '#7c3aed',
+                            700: '#6d28d9',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Noto+Sans+KR:wght@300;400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <!-- FontAwesome for Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Chart.js CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- KaTeX CDN for Math Formula Rendering -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/contrib/auto-render.min.js"></script>
+    <style>
+        .custom-shadow {
+            box-shadow: 0 8px 30px rgb(0,0,0,0.02), 0 2px 8px -1px rgb(0,0,0,0.02);
+        }
+        .sidebar-item-active {
+            background-color: rgba(139, 92, 246, 0.1);
+            color: #a78bfa;
+            border-left: 4px solid #8b5cf6;
+        }
+        .bg-grid {
+            background-size: 20px 20px;
+            background-image: linear-gradient(to right, #f1f5f9 1px, transparent 1px),
+                              linear-gradient(to bottom, #f1f5f9 1px, transparent 1px);
+        }
+        /* Fade animation */
+        .fade-in {
+            animation: fadeIn 0.3s ease-out forwards;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(5px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+    </style>
+</head>
+<body class="bg-[#f8fafc] text-slate-800 font-sans min-h-screen flex antialiased">
+
+    <!-- Toast Notification -->
+    <div id="toast" class="fixed top-5 right-5 z-50 transform translate-y-[-20px] opacity-0 transition-all duration-300 pointer-events-none">
+        <div class="bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl flex items-center gap-2.5 text-xs font-semibold">
+            <i id="toast-icon" class="fa-solid fa-circle-check text-emerald-400"></i>
+            <span id="toast-message">오답이 저장되었습니다.</span>
+        </div>
+    </div>
+
+    <!-- Confetti Celebration Canvas -->
+    <canvas id="confetti-canvas" class="fixed top-0 left-0 w-full h-full pointer-events-none z-50 hidden"></canvas>
+
+    <!-- Left Sidebar -->
+    <aside class="w-64 bg-slate-900 text-slate-300 flex flex-col justify-between shrink-0 fixed h-full z-30">
+        <div>
+            <!-- Logo -->
+            <div class="p-6 border-b border-slate-800 flex items-center gap-3">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-brand-500 to-purple-600 flex items-center justify-center text-white text-lg">
+                    <i class="fa-solid fa-brain animate-pulse"></i>
+                </div>
+                <div>
+                    <h1 class="text-base font-bold text-white tracking-tight">SmartNote <span class="text-brand-100">AI</span></h1>
+                    <p class="text-[10px] text-slate-500 font-medium">에듀테크 프로토타입</p>
+                </div>
+            </div>
+
+            <!-- Profile Info -->
+            <div class="px-6 py-4 border-b border-slate-800 bg-slate-950/30 flex items-center gap-3">
+                <div class="w-10 h-10 rounded-full bg-slate-800 text-brand-100 font-bold flex items-center justify-center">
+                    ST
+                </div>
+                <div>
+                    <div class="text-sm font-semibold text-white">정우성 학생</div>
+                    <div class="text-[11px] text-slate-400 mt-0.5 flex items-center gap-1">
+                        <span class="w-1.5 h-1.5 inline-block rounded-full bg-emerald-500"></span>마스터 2단계
+                    </div>
+                </div>
+            </div>
+
+            <!-- Menu Navigation -->
+            <nav class="p-4 space-y-1">
+                <button onclick="switchTab('dashboard')" id="menu-dashboard" class="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium transition-all sidebar-item-active">
+                    <i class="fa-solid fa-chart-line w-4"></i>
+                    대시보드 통계
+                </button>
+                <button onclick="switchTab('add-note')" id="menu-add-note" class="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium text-slate-400 hover:bg-slate-800/50 hover:text-white transition-all text-left">
+                    <i class="fa-solid fa-plus-circle w-4"></i>
+                    오답 등록 (OCR)
+                </button>
+                <button onclick="switchTab('note-list')" id="menu-note-list" class="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium text-slate-400 hover:bg-slate-800/50 hover:text-white transition-all text-left">
+                    <i class="fa-solid fa-book-open w-4"></i>
+                    오답 노트 보관함
+                </button>
+                <button onclick="switchTab('review-planner')" id="menu-review-planner" class="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium text-slate-400 hover:bg-slate-800/50 hover:text-white transition-all text-left">
+                    <i class="fa-solid fa-calendar-alt w-4"></i>
+                    복습 플래너 (주기별)
+                </button>
+            </nav>
+        </div>
+
+        <!-- Sidebar Footer -->
+        <div class="p-4 border-t border-slate-800 text-[11px] text-slate-500 flex justify-between items-center">
+            <span>v1.0.0 (Beta)</span>
+            <span class="px-2 py-0.5 bg-slate-800 text-slate-400 rounded">Simulation</span>
+        </div>
+    </aside>
+
+    <!-- Main Content Wrapper -->
+    <main class="flex-1 pl-64 flex flex-col min-h-screen">
+        <!-- Top Bar Header -->
+        <header class="h-16 border-b border-slate-200 bg-white/90 backdrop-blur px-8 flex items-center justify-between sticky top-0 z-20">
+            <div class="flex items-center gap-2 text-sm font-semibold text-slate-500">
+                <i class="fa-regular fa-calendar-check text-brand-500"></i>
+                <span id="date-indicator">오늘의 날짜</span>
+            </div>
+
+            <!-- Profile and Notifications -->
+            <div class="flex items-center gap-4">
+                <button onclick="switchTab('review-planner')" class="w-10 h-10 rounded-full border border-slate-200 hover:bg-slate-50 flex items-center justify-center relative transition-all">
+                    <i class="fa-regular fa-bell text-slate-600"></i>
+                    <span id="badge-count" class="absolute top-1.5 right-1.5 w-4 h-4 bg-rose-500 text-white text-[9px] font-bold rounded-full flex items-center justify-center hidden">0</span>
+                </button>
+                <div class="h-8 w-[1px] bg-slate-200"></div>
+                <button onclick="resetData()" class="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 flex items-center gap-1.5 transition-all">
+                    <i class="fa-solid fa-arrows-rotate"></i> 데모 리셋
+                </button>
+            </div>
+        </header>
+
+        <!-- Main Content Area -->
+        <div class="p-8 flex-1 max-w-7xl w-full mx-auto">
+            
+            <!-- SECTION 1: DASHBOARD TAB -->
+            <section id="sec-dashboard" class="fade-in space-y-8">
+                <div>
+                    <h2 class="text-2xl font-bold text-slate-900 tracking-tight">학습 대시보드</h2>
+                    <p class="text-sm text-slate-500 mt-1">오답 등록 상태와 에빙하우스 망각 곡선 기반 복습 일정을 실시간으로 파악합니다.</p>
+                </div>
+
+                <!-- Stat Cards Row -->
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-6">
+                    <div class="bg-white p-6 rounded-2xl border border-slate-200/60 custom-shadow flex items-center justify-between">
+                        <div>
+                            <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider">누적 오답노트</span>
+                            <div class="text-3xl font-extrabold text-slate-900 mt-1" id="dash-total-notes">0건</div>
+                            <span class="text-[10px] text-slate-400 mt-1.5 block">로컬 DB 동기화</span>
+                        </div>
+                        <div class="w-12 h-12 rounded-xl bg-violet-50 text-brand-600 flex items-center justify-center text-xl">
+                            <i class="fa-solid fa-folder-open"></i>
+                        </div>
+                    </div>
+                    <div class="bg-white p-6 rounded-2xl border border-slate-200/60 custom-shadow flex items-center justify-between">
+                        <div>
+                            <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider">유사 문제 정답</span>
+                            <div class="text-3xl font-extrabold text-emerald-600 mt-1" id="dash-solved-sim">0건</div>
+                            <span class="text-[10px] text-emerald-500 font-semibold mt-1.5 block flex items-center gap-0.5"><i class="fa-solid fa-arrow-trend-up"></i> AI 피드백 완수</span>
+                        </div>
+                        <div class="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-xl">
+                            <i class="fa-solid fa-graduation-cap"></i>
+                        </div>
+                    </div>
+                    <div class="bg-white p-6 rounded-2xl border border-slate-200/60 custom-shadow flex items-center justify-between">
+                        <div>
+                            <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider">오늘 복습 대기</span>
+                            <div class="text-3xl font-extrabold text-rose-600 mt-1" id="dash-pending-reviews">0건</div>
+                            <span class="text-[10px] text-rose-500 font-semibold mt-1.5 block">망각 곡선 알림</span>
+                        </div>
+                        <div class="w-12 h-12 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center text-xl animate-pulse">
+                            <i class="fa-solid fa-clock"></i>
+                        </div>
+                    </div>
+                    <div class="bg-white p-6 rounded-2xl border border-slate-200/60 custom-shadow flex items-center justify-between">
+                        <div>
+                            <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider">학습 완료 지수</span>
+                            <div class="text-3xl font-extrabold text-brand-600 mt-1" id="dash-mastery-rate">0%</div>
+                            <div class="w-20 bg-slate-100 h-1.5 rounded-full mt-2">
+                                <div id="dash-mastery-progress" class="bg-brand-500 h-1.5 rounded-full transition-all duration-300" style="width:0%"></div>
+                            </div>
+                        </div>
+                        <div class="w-12 h-12 rounded-xl bg-brand-50 text-brand-600 flex items-center justify-center text-xl">
+                            <i class="fa-solid fa-award"></i>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Main Layout Grids -->
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    <!-- Left: Chart & Distributions -->
+                    <div class="bg-white p-6 rounded-2xl border border-slate-200/60 custom-shadow lg:col-span-2 space-y-4">
+                        <h3 class="font-bold text-slate-800 text-sm flex items-center gap-2">
+                            <i class="fa-solid fa-chart-pie text-brand-500"></i>
+                            과목별 오답 분포 통계
+                        </h3>
+                        <div class="relative h-64 flex items-center justify-center">
+                            <canvas id="chart-subject-pie"></canvas>
+                        </div>
+                    </div>
+
+                    <!-- Right: Spaced Repetition Notification List -->
+                    <div class="bg-white p-6 rounded-2xl border border-slate-200/60 custom-shadow space-y-4">
+                        <h3 class="font-bold text-slate-800 text-sm flex items-center gap-2">
+                            <i class="fa-solid fa-bell text-rose-500"></i>
+                            오늘의 복습 알림 리스트
+                        </h3>
+                        <div class="space-y-3 max-h-64 overflow-y-auto" id="dash-notification-list">
+                            <!-- JS populated list -->
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- SECTION 2: REGISTER NOTE (OCR SIMULATION) -->
+            <section id="sec-add-note" class="fade-in space-y-6 hidden">
+                <div>
+                    <h2 class="text-2xl font-bold text-slate-900 tracking-tight">오답 등록 및 AI OCR 판독</h2>
+                    <p class="text-sm text-slate-500 mt-1">스캔한 문제 이미지 파일을 드래그하여 올리면 AI가 즉시 수식과 텍스트를 판독합니다.</p>
+                </div>
+
+                <!-- Drag and Drop Area -->
+                <div id="drag-drop-zone" class="border-2 border-dashed border-slate-300 hover:border-brand-500 bg-white rounded-2xl p-12 text-center cursor-pointer transition-all duration-300 group">
+                    <input type="file" id="file-selector" class="hidden" accept="image/*" onchange="processFileUpload(event)">
+                    <div onclick="document.getElementById('file-selector').click();" class="space-y-4">
+                        <div class="w-16 h-16 bg-brand-50 text-brand-600 rounded-full flex items-center justify-center mx-auto text-2xl group-hover:scale-110 transition-transform">
+                            <i class="fa-solid fa-cloud-arrow-up"></i>
+                        </div>
+                        <div>
+                            <h3 class="font-semibold text-slate-900 text-base">여기에 파일을 끌어다 놓거나 클릭하여 선택하세요.</h3>
+                            <p class="text-xs text-slate-400 mt-1">PNG, JPG, JPEG 이미지 파일 업로드 지원</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 2s Simulated OCR Loader -->
+                <div id="ocr-loader" class="hidden bg-white border border-slate-200 rounded-2xl p-16 text-center space-y-6 custom-shadow">
+                    <div class="flex justify-center items-center">
+                        <div class="w-12 h-12 border-4 border-brand-100 border-t-brand-600 rounded-full animate-spin"></div>
+                    </div>
+                    <div>
+                        <h4 class="font-bold text-slate-900">AI OCR 판독 장치를 구동하고 있습니다...</h4>
+                        <p class="text-xs text-slate-400 mt-1">수학 기호 필기체 복원 및 문제 텍스트 추출 중 (약 2초 소요)</p>
+                    </div>
+                </div>
+
+                <!-- Editor Form after OCR Extraction -->
+                <div id="ocr-editor-section" class="hidden grid grid-cols-1 lg:grid-cols-2 gap-8">
+                    <!-- Left column: Visual preview representation -->
+                    <div class="bg-white p-6 rounded-2xl border border-slate-200/60 custom-shadow space-y-4 flex flex-col justify-between">
+                        <div>
+                            <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider block mb-3">인식 원본 스크린샷 미리보기</span>
+                            <div class="bg-grid bg-slate-50 border border-slate-200/80 rounded-xl aspect-video flex items-center justify-center p-4">
+                                <canvas id="ocr-preview-canvas" class="max-w-full max-h-full rounded shadow-sm border border-slate-200 bg-white"></canvas>
+                            </div>
+                        </div>
+                        <div class="p-3.5 bg-brand-50 border border-brand-100 text-brand-700 text-xs rounded-xl flex gap-2">
+                            <i class="fa-solid fa-circle-info mt-0.5 shrink-0"></i>
+                            <span>프로토타입 환경에서는 업로드 시 수학 문제 이미지가 가상으로 렌더링되어 OCR 분석 결과를 흉내냅니다.</span>
+                        </div>
+                    </div>
+
+                    <!-- Right column: Editable details & tags -->
+                    <div class="bg-white p-6 rounded-2xl border border-slate-200/60 custom-shadow space-y-5">
+                        <h3 class="font-bold text-slate-900 text-sm flex items-center gap-2 border-b border-slate-100 pb-3">
+                            <i class="fa-solid fa-sliders text-brand-500"></i>
+                            인식 결과 검토 및 메타 정보 등록
+                        </h3>
+
+                        <div class="space-y-4">
+                            <div class="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-400 mb-1.5">과목 선택 *</label>
+                                    <select id="editor-subject" onchange="autoSuggestChapter(this.value)" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                                        <option value="수학">수학</option>
+                                        <option value="과학">과학</option>
+                                        <option value="영어">영어</option>
+                                        <option value="국어">국어</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-400 mb-1.5">난이도 *</label>
+                                    <select id="editor-difficulty" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                                        <option value="1">하 (⭐)</option>
+                                        <option value="2">중 (⭐⭐)</option>
+                                        <option value="3">상 (⭐⭐⭐)</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-bold text-slate-400 mb-1.5">대단원 / 소단원 정보 *</label>
+                                <input type="text" id="editor-chapter" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500" placeholder="예: 미적분 - 함수의 극대와 극소">
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-bold text-slate-400 mb-1.5">인식된 문제 본문 (LaTeX 수식 포함 가능) *</label>
+                                <textarea id="editor-question-text" rows="5" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-brand-500" placeholder="추출된 문제 내용..."></textarea>
+                            </div>
+                        </div>
+
+                        <!-- Action Buttons -->
+                        <div class="flex gap-3 pt-3 border-t border-slate-100">
+                            <button onclick="resetOcrUpload()" class="flex-1 py-3 rounded-xl border border-slate-200 text-slate-600 text-sm font-semibold hover:bg-slate-50">
+                                다시 올리기
+                            </button>
+                            <button onclick="saveIncorrectNote()" class="flex-1 py-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold flex items-center justify-center gap-1.5 shadow-sm">
+                                <i class="fa-solid fa-floppy-disk"></i> 오답 저장하기
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- SECTION 3: NOTE LIST TAB -->
+            <section id="sec-note-list" class="fade-in space-y-6 hidden">
+                <div>
+                    <h2 class="text-2xl font-bold text-slate-900 tracking-tight">오답 보관함</h2>
+                    <p class="text-sm text-slate-500 mt-1">등록된 전체 오답노트를 열어보고 AI 가 출제한 쌍둥이 유사 문제를 풀이합니다.</p>
+                </div>
+
+                <!-- Note List Filters -->
+                <div class="bg-white p-4 rounded-xl border border-slate-200/60 custom-shadow flex items-center justify-between gap-4">
+                    <div class="relative w-72">
+                        <input type="text" id="search-bar" oninput="renderNotesList()" class="w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-4 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-brand-500" placeholder="문제 또는 단원 검색...">
+                        <i class="fa-solid fa-magnifying-glass text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 text-[10px]"></i>
+                    </div>
+                    <select id="filter-subject" onchange="renderNotesList()" class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none">
+                        <option value="all">모든 과목</option>
+                        <option value="수학">수학</option>
+                        <option value="과학">과학</option>
+                        <option value="영어">영어</option>
+                        <option value="국어">국어</option>
+                    </select>
+                </div>
+
+                <!-- Notes Cards Render Container -->
+                <div class="space-y-6" id="notes-cards-container">
+                    <!-- Populated by JS -->
+                </div>
+            </section>
+
+            <!-- SECTION 4: REVIEW PLANNER (KANBAN BOARD) -->
+            <section id="sec-review-planner" class="fade-in space-y-6 hidden">
+                <div>
+                    <h2 class="text-2xl font-bold text-slate-900 tracking-tight">복습 플래너</h2>
+                    <p class="text-sm text-slate-500 mt-1">망각 주기(1일 후, 5일 후, 15일 후)별 오답 복습 상태를 칸반 형태의 카드로 체계적으로 제어합니다.</p>
+                </div>
+
+                <!-- Kanban Columns -->
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-6">
+                    <!-- Stage 0: 1일 후 -->
+                    <div class="bg-slate-100 rounded-2xl p-4 border border-slate-200/60 space-y-4">
+                        <div class="flex items-center justify-between border-b border-slate-200 pb-2">
+                            <h3 class="font-bold text-xs text-slate-700"><span class="w-2.5 h-2.5 inline-block bg-rose-500 rounded-full mr-1.5"></span>1일 후 복습 (Day 1)</h3>
+                            <span id="kb-count-0" class="text-[10px] font-bold bg-slate-200 text-slate-600 px-2 py-0.5 rounded-full">0</span>
+                        </div>
+                        <div class="space-y-3 min-h-[400px]" id="kb-col-0"></div>
+                    </div>
+                    <!-- Stage 1: 5일 후 -->
+                    <div class="bg-slate-100 rounded-2xl p-4 border border-slate-200/60 space-y-4">
+                        <div class="flex items-center justify-between border-b border-slate-200 pb-2">
+                            <h3 class="font-bold text-xs text-slate-700"><span class="w-2.5 h-2.5 inline-block bg-amber-500 rounded-full mr-1.5"></span>5일 후 복습 (Day 5)</h3>
+                            <span id="kb-count-1" class="text-[10px] font-bold bg-slate-200 text-slate-600 px-2 py-0.5 rounded-full">0</span>
+                        </div>
+                        <div class="space-y-3 min-h-[400px]" id="kb-col-1"></div>
+                    </div>
+                    <!-- Stage 2: 15일 후 -->
+                    <div class="bg-slate-100 rounded-2xl p-4 border border-slate-200/60 space-y-4">
+                        <div class="flex items-center justify-between border-b border-slate-200 pb-2">
+                            <h3 class="font-bold text-xs text-slate-700"><span class="w-2.5 h-2.5 inline-block bg-indigo-500 rounded-full mr-1.5"></span>15일 후 복습 (Day 15)</h3>
+                            <span id="kb-count-2" class="text-[10px] font-bold bg-slate-200 text-slate-600 px-2 py-0.5 rounded-full">0</span>
+                        </div>
+                        <div class="space-y-3 min-h-[400px]" id="kb-col-2"></div>
+                    </div>
+                    <!-- Stage 3: 완료 -->
+                    <div class="bg-slate-100 rounded-2xl p-4 border border-slate-200/60 space-y-4">
+                        <div class="flex items-center justify-between border-b border-slate-200 pb-2">
+                            <h3 class="font-bold text-xs text-slate-700"><span class="w-2.5 h-2.5 inline-block bg-emerald-500 rounded-full mr-1.5"></span>완전 마스터 완료</h3>
+                            <span id="kb-count-3" class="text-[10px] font-bold bg-slate-200 text-slate-600 px-2 py-0.5 rounded-full">0</span>
+                        </div>
+                        <div class="space-y-3 min-h-[400px]" id="kb-col-3"></div>
+                    </div>
+                </div>
+            </section>
+
+        </div>
+    </main>
+
+    <!-- JS BUSINESS LOGIC & SIMULATOR -->
+    <script>
+        // State Arrays
+        let notes = [];
+        let similarProblems = {}; // Store generated similar problems keyed by note ID
+
+        // Mock Question Templates for Simulating OCR
+        const ocrSamples = [
+            {
+                subject: "수학",
+                chapter: "미적분 - 함수의 극대와 극소",
+                difficulty: 3,
+                question: "함수 \\(f(x) = x^3 - 3ax^2 + 3(a^2-1)x\\)가 극값을 갖지 않도록 하는 실수 \\(a\\)의 값의 범위를 구하시오."
+            },
+            {
+                subject: "과학",
+                chapter: "물리학I - 에너지 보존 법칙",
+                difficulty: 2,
+                question: "마찰이 없는 궤도 최고점 B에서 안전하게 회전하기 위한 물체의 최소 방출 높이 \\(h\\)를 구하시오."
+            },
+            {
+                subject: "영어",
+                chapter: "수능 기출 - 빈칸 내용 유추",
+                difficulty: 2,
+                question: "The core of trust is not absolute certainty, but rather the willingness to accept ______________. (Options...)"
+            }
+        ];
+
+        // Spaced Repetition Mock Seed Data
+        const seedNotes = [
+            {
+                id: "note_seed_1",
+                subject: "수학",
+                chapter: "미적분 - 함수의 극대와 극소",
+                difficulty: 3,
+                question: "함수 \\(f(x) = x^3 - 3ax^2 + 3(a^2-1)x\\)가 극값을 갖지 않도록 하는 실수 \\(a\\)의 값의 범위를 구하시오.",
+                createdAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString(),
+                reviewStage: 1 // Day 1 completed, waiting for Day 5
+            },
+            {
+                id: "note_seed_2",
+                subject: "과학",
+                chapter: "물리학I - 에너지 보존 법칙",
+                difficulty: 2,
+                question: "마찰이 없는 궤도 최고점 B에서 안전하게 회전하기 위한 물체의 최소 방출 높이 \\(h\\)를 구하시오.",
+                createdAt: new Date(Date.now() - 1 * 24 * 60 * 60 * 1000 - 2 * 60 * 60 * 1000).toISOString(), // 26 hours ago (due for Day 1 review)
+                reviewStage: 0
+            },
+            {
+                id: "note_seed_3",
+                subject: "영어",
+                chapter: "수능 기출 - 빈칸 내용 유추",
+                difficulty: 2,
+                question: "The core of trust is not absolute certainty, but rather the willingness to accept ______________.",
+                createdAt: new Date(Date.now() - 6 * 24 * 60 * 60 * 1000).toISOString(),
+                reviewStage: 1 // Day 1 completed, due for Day 5
+            },
+            {
+                id: "note_seed_4",
+                subject: "국어",
+                chapter: "독서 - 과학/기술 지문 분석",
+                difficulty: 1,
+                question: "다음 글을 읽고 데카르트의 '성찰'에 나타난 회의론적 방법론에 대한 이해로 적절하지 않은 것은?",
+                createdAt: new Date(Date.now() - 20 * 24 * 60 * 60 * 1000).toISOString(),
+                reviewStage: 3 // Mastered!
+            }
+        ];
+
+        // Seed Similar Problems
+        const seedSimilar = {
+            "note_seed_1": {
+                question: "함수 \\(g(x) = x^3 - 3x^2 + kx - 5\\)가 모든 실수 구간에서 극값을 갖도록 하는 실수 \\(k\\)의 값의 범위를 구하시오.",
+                answer: "k<3",
+                explanation: "함수 \\(g(x)\\)가 극값을 갖기 위해서는 도함수 \\(g'(x) = 3x^2 - 6x + k = 0\\)이 서로 다른 두 실근을 가져야 합니다. 즉, 판별식 \\(D/4 = (-3)^2 - 3k > 0\\)이어야 합니다.\n\n\\[9 - 3k > 0 \\Rightarrow 3k < 9 \\Rightarrow k < 3\\]\n\n따라서 실수 \\(k\\)의 범위는 \\(k < 3\\)입니다.",
+                userAnswer: null,
+                isCorrect: null
+            }
+        };
+
+        // --- 1. INITIALIZATION ---
+        window.addEventListener('DOMContentLoaded', () => {
+            // Set current date
+            const today = new Date();
+            const dateStr = today.toLocaleDateString('ko-KR', {
+                year: 'numeric',
+                month: 'long',
+                day: 'numeric',
+                weekday: 'long'
+            });
+            document.getElementById('date-indicator').innerText = dateStr;
+
+            loadLocalStorage();
+            updateDashboardStats();
+            setupDragAndDrop();
+        });
+
+        function loadLocalStorage() {
+            const storedNotes = localStorage.getItem('incorrect_notes_proto');
+            const storedSims = localStorage.getItem('similar_problems_proto');
+
+            if (storedNotes) {
+                notes = JSON.parse(storedNotes);
+                similarProblems = storedSims ? JSON.parse(storedSims) : {};
+            } else {
+                notes = [...seedNotes];
+                similarProblems = {...seedSimilar};
+                saveToStorage();
+            }
+        }
+
+        function saveToStorage() {
+            localStorage.setItem('incorrect_notes_proto', JSON.stringify(notes));
+            localStorage.setItem('similar_problems_proto', JSON.stringify(similarProblems));
+        }
+
+        function resetData() {
+            localStorage.removeItem('incorrect_notes_proto');
+            localStorage.removeItem('similar_problems_proto');
+            notes = [...seedNotes];
+            similarProblems = {...seedSimilar};
+            saveToStorage();
+            
+            showToast("데모 상태로 원격 리셋이 실행되었습니다.");
+            updateDashboardStats();
+            if (!document.getElementById('sec-note-list').classList.contains('hidden')) {
+                renderNotesList();
+            }
+            if (!document.getElementById('sec-review-planner').classList.contains('hidden')) {
+                renderKanban();
+            }
+        }
+
+        // --- 2. TABS & VIEW CONTROLLER ---
+        function switchTab(tabId) {
+            ['dashboard', 'add-note', 'note-list', 'review-planner'].forEach(tab => {
+                document.getElementById(`sec-${tab}`).classList.add('hidden');
+                document.getElementById(`menu-${tab}`).classList.remove('sidebar-item-active');
+                document.getElementById(`menu-${tab}`).classList.add('text-slate-400');
+            });
+
+            document.getElementById(`sec-${tabId}`).classList.remove('hidden');
+            document.getElementById(`menu-${tabId}`).classList.add('sidebar-item-active');
+            document.getElementById(`menu-${tabId}`).classList.remove('text-slate-400');
+
+            if (tabId === 'dashboard') {
+                updateDashboardStats();
+            } else if (tabId === 'note-list') {
+                renderNotesList();
+            } else if (tabId === 'review-planner') {
+                renderKanban();
+            }
+        }
+
+        // --- 3. TOAST & CONFETTI CELEBRATIONS ---
+        function showToast(message) {
+            const toast = document.getElementById('toast');
+            document.getElementById('toast-message').innerText = message;
+            toast.classList.remove('opacity-0', 'pointer-events-none');
+            toast.classList.add('opacity-100');
+            toast.style.transform = 'translateY(0)';
+
+            setTimeout(() => {
+                toast.classList.remove('opacity-100');
+                toast.classList.add('opacity-0', 'pointer-events-none');
+                toast.style.transform = 'translateY(-20px)';
+            }, 2500);
+        }
+
+        function triggerConfetti() {
+            const canvas = document.getElementById('confetti-canvas');
+            const ctx = canvas.getContext('2d');
+            canvas.classList.remove('hidden');
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+
+            const particles = [];
+            const colors = ['#8b5cf6', '#34d399', '#f59e0b', '#f43f5e', '#60a5fa'];
+
+            for (let i = 0; i < 100; i++) {
+                particles.push({
+                    x: Math.random() * canvas.width,
+                    y: Math.random() * canvas.height - canvas.height,
+                    r: Math.random() * 6 + 4,
+                    color: colors[Math.floor(Math.random() * colors.length)],
+                    vy: Math.random() * 3 + 2,
+                    vx: Math.random() * 2 - 1
+                });
+            }
+
+            let frames = 0;
+            function draw() {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                particles.forEach(p => {
+                    p.y += p.vy;
+                    p.x += p.vx;
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+                    ctx.fillStyle = p.color;
+                    ctx.fill();
+                });
+                
+                frames++;
+                if (frames < 120) {
+                    requestAnimationFrame(draw);
+                } else {
+                    canvas.classList.add('hidden');
+                }
+            }
+            draw();
+        }
+
+        // --- 4. CHART.JS INTEGRATION ---
+        let pieChartInstance = null;
+
+        function renderSubjectPieChart() {
+            const counts = { "수학": 0, "과학": 0, "영어": 0, "국어": 0 };
+            notes.forEach(n => {
+                if (counts[n.subject] !== undefined) counts[n.subject]++;
+            });
+
+            const ctx = document.getElementById('chart-subject-pie').getContext('2d');
+            if (pieChartInstance) {
+                pieChartInstance.destroy();
+            }
+
+            pieChartInstance = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: ['수학', '과학', '영어', '국어'],
+                    datasets: [{
+                        data: [counts['수학'], counts['과학'], counts['영어'], counts['국어']],
+                        backgroundColor: [
+                            '#8b5cf6', // Violet
+                            '#f59e0b', // Amber
+                            '#10b981', // Emerald
+                            '#f43f5e'  // Rose
+                        ],
+                        borderWidth: 3,
+                        borderColor: '#ffffff'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'right',
+                            labels: {
+                                font: { family: 'Inter', size: 12 }
+                            }
+                        }
+                    },
+                    cutout: '70%'
+                }
+            });
+        }
+
+        // --- 5. DASHBOARD CALCULATOR & UPDATES ---
+        function isReviewDue(note) {
+            if (note.reviewStage >= 3) return false;
+            const elapsedMs = Date.now() - new Date(note.createdAt).getTime();
+            const elapsedDays = elapsedMs / (24 * 60 * 60 * 1000);
+
+            if (note.reviewStage === 0 && elapsedDays >= 1) return true; // Day 1 due
+            if (note.reviewStage === 1 && elapsedDays >= 5) return true; // Day 5 due
+            if (note.reviewStage === 2 && elapsedDays >= 15) return true; // Day 15 due
+            return false;
+        }
+
+        function updateDashboardStats() {
+            document.getElementById('dash-total-notes').innerText = notes.length + "건";
+            
+            const solvedCount = Object.values(similarProblems).filter(p => p.userAnswer !== null).length;
+            document.getElementById('dash-solved-sim').innerText = solvedCount + "건";
+
+            const pendingReviews = notes.filter(n => isReviewDue(n));
+            document.getElementById('dash-pending-reviews').innerText = pendingReviews.length + "건";
+
+            // Notification indicator
+            const badge = document.getElementById('badge-count');
+            if (pendingReviews.length > 0) {
+                badge.innerText = pendingReviews.length;
+                badge.classList.remove('hidden');
+            } else {
+                badge.classList.add('hidden');
+            }
+
+            // Mastery calculation (stages completed / total stages * 100)
+            const totalStages = notes.length * 3;
+            const completedStages = notes.reduce((acc, note) => acc + note.reviewStage, 0);
+            const rate = totalStages > 0 ? Math.round((completedStages / totalStages) * 100) : 0;
+            document.getElementById('dash-mastery-rate').innerText = rate + "%";
+            document.getElementById('dash-mastery-progress').style.width = rate + "%";
+
+            // Draw Pie Chart
+            renderSubjectPieChart();
+
+            // Populate notification list
+            const listEl = document.getElementById('dash-notification-list');
+            if (pendingReviews.length === 0) {
+                listEl.innerHTML = `
+                    <div class="text-center py-8 text-slate-400 text-xs">
+                        <i class="fa-solid fa-circle-check text-emerald-400 text-lg mb-2 block"></i>
+                        오늘 해결할 복습 일정이 없습니다!
+                    </div>
+                `;
+            } else {
+                listEl.innerHTML = pendingReviews.map(note => {
+                    const elapsedDays = Math.floor((Date.now() - new Date(note.createdAt).getTime()) / (24 * 60 * 60 * 1000));
+                    return `
+                        <div class="p-3 bg-rose-50/50 border border-rose-100 rounded-xl flex items-center justify-between">
+                            <div>
+                                <span class="px-2 py-0.5 bg-rose-100 text-rose-800 text-[9px] font-bold rounded">${note.subject}</span>
+                                <h4 class="text-xs font-bold text-slate-800 mt-1 line-clamp-1">${note.chapter}</h4>
+                                <p class="text-[9px] text-rose-600 mt-0.5">등록 후 ${elapsedDays}일 지남 (복습 대기)</p>
+                            </div>
+                            <button onclick="switchTab('review-planner')" class="px-2.5 py-1 bg-white border border-rose-200 text-[10px] font-bold text-rose-700 rounded-lg hover:bg-rose-100 transition-all shrink-0">
+                                풀기
+                            </button>
+                        </div>
+                    `;
+                }).join('');
+            }
+        }
+
+        // --- 6. OCR SIMULATION LOGIC ---
+        function setupDragAndDrop() {
+            const zone = document.getElementById('drag-drop-zone');
+            if (!zone) return;
+
+            ['dragenter', 'dragover'].forEach(eventName => {
+                zone.addEventListener(eventName, (e) => {
+                    e.preventDefault();
+                    zone.classList.add('border-brand-500', 'bg-brand-50/20');
+                }, false);
+            });
+
+            ['dragleave', 'drop'].forEach(eventName => {
+                zone.addEventListener(eventName, (e) => {
+                    e.preventDefault();
+                    zone.classList.remove('border-brand-500', 'bg-brand-50/20');
+                }, false);
+            });
+
+            zone.addEventListener('drop', (e) => {
+                const dt = e.dataTransfer;
+                if (dt.files.length > 0) {
+                    triggerOCRSimulation(dt.files[0]);
+                }
+            });
+        }
+
+        function processFileUpload(e) {
+            const files = e.target.files;
+            if (files.length > 0) {
+                triggerOCRSimulation(files[0]);
+            }
+        }
+
+        let currentOcrPreviewSeed = "";
+
+        function triggerOCRSimulation(file) {
+            document.getElementById('drag-drop-zone').classList.add('hidden');
+            document.getElementById('ocr-loader').classList.remove('hidden');
+
+            setTimeout(() => {
+                document.getElementById('ocr-loader').classList.add('hidden');
+                document.getElementById('ocr-editor-section').classList.remove('hidden');
+
+                // Pick random OCR sample
+                const sample = ocrSamples[Math.floor(Math.random() * ocrSamples.length)];
+                currentOcrPreviewSeed = sample.subject;
+
+                document.getElementById('editor-subject').value = sample.subject;
+                document.getElementById('editor-chapter').value = sample.chapter;
+                document.getElementById('editor-difficulty').value = sample.difficulty.toString();
+                document.getElementById('editor-question-text').value = sample.question;
+
+                drawMockProblemCanvas(sample.subject, sample.chapter);
+            }, 2000);
+        }
+
+        function drawMockProblemCanvas(subject, chapter) {
+            const canvas = document.getElementById('ocr-preview-canvas');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+            canvas.width = 400;
+            canvas.height = 200;
+
+            ctx.fillStyle = '#fefcf8';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.strokeStyle = '#eef2f6';
+            ctx.lineWidth = 1;
+            for (let x = 0; x < canvas.width; x += 15) {
+                ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+            }
+            for (let y = 0; y < canvas.height; y += 15) {
+                ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+            }
+
+            ctx.fillStyle = '#cbd5e1';
+            ctx.fillRect(0, 0, canvas.width, 30);
+            ctx.fillStyle = '#475569';
+            ctx.font = 'bold 9px monospace';
+            ctx.fillText(`[PREVIEW SCAN] ${subject} - ${chapter}`, 15, 18);
+
+            ctx.fillStyle = '#ef4444';
+            ctx.font = 'bold 24px Noto Sans KR';
+            ctx.fillText('X', 30, 75);
+
+            ctx.strokeStyle = 'rgba(239, 68, 68, 0.5)';
+            ctx.lineWidth = 3.5;
+            ctx.beginPath();
+            ctx.arc(42, 67, 18, 0, Math.PI*2);
+            ctx.stroke();
+
+            ctx.fillStyle = '#1e293b';
+            ctx.font = 'bold 13px Noto Sans KR, sans-serif';
+            ctx.fillText('Q. 다음 문제를 분석하여 유사 유형을 해결하라.', 80, 70);
+
+            ctx.font = '11px Noto Sans KR, sans-serif';
+            ctx.fillStyle = '#64748b';
+            ctx.fillText('• OCR 수식 매칭 지수: 99.8%', 80, 95);
+            ctx.fillText('• 텍스트 영역 복사 완료', 80, 115);
+        }
+
+        function autoSuggestChapter(subject) {
+            const defaults = {
+                "수학": "미적분 - 함수의 극대와 극소",
+                "과학": "물리학I - 에너지 보존 법칙",
+                "영어": "수능 기출 - 빈칸 내용 유추",
+                "국어": "독서 - 과학/기술 지문 분석"
+            };
+            document.getElementById('editor-chapter').value = defaults[subject] || "";
+            drawMockProblemCanvas(subject, defaults[subject] || "");
+        }
+
+        function resetOcrUpload() {
+            document.getElementById('ocr-editor-section').classList.add('hidden');
+            document.getElementById('drag-drop-zone').classList.remove('hidden');
+            document.getElementById('file-selector').value = "";
+        }
+
+        function saveIncorrectNote() {
+            const subject = document.getElementById('editor-subject').value;
+            const difficulty = parseInt(document.getElementById('editor-difficulty').value);
+            const chapter = document.getElementById('editor-chapter').value;
+            const question = document.getElementById('editor-question-text').value;
+
+            if (!chapter || !question) {
+                alert("필수 입력 값을 누락했습니다.");
+                return;
+            }
+
+            const newNote = {
+                id: "note_" + Date.now(),
+                subject: subject,
+                difficulty: difficulty,
+                chapter: chapter,
+                question: question,
+                createdAt: new Date().toISOString(),
+                reviewStage: 0
+            };
+
+            notes.unshift(newNote);
+            saveToStorage();
+            showToast("오답 노트가 안전하게 추가 보관되었습니다!");
+            resetOcrUpload();
+            switchTab('dashboard');
+        }
+
+        // --- 7. NOTE LIST & SIMILAR PROBLEM SIMULATOR ---
+        function renderNotesList() {
+            const container = document.getElementById('notes-cards-container');
+            const searchVal = document.getElementById('search-bar').value.toLowerCase();
+            const subjectVal = document.getElementById('filter-subject').value;
+
+            const filtered = notes.filter(n => {
+                const matchSearch = n.chapter.toLowerCase().includes(searchVal) || n.question.toLowerCase().includes(searchVal);
+                const matchSubject = subjectVal === 'all' || n.subject === subjectVal;
+                return matchSearch && matchSubject;
+            });
+
+            if (filtered.length === 0) {
+                container.innerHTML = `
+                    <div class="bg-white p-12 text-center rounded-xl border border-slate-200">
+                        <p class="text-slate-400 text-xs font-semibold">조건에 맞는 오답 카드가 없습니다.</p>
+                    </div>
+                `;
+                return;
+            }
+
+            const subColors = {
+                "수학": "bg-violet-50 text-violet-600 border-violet-100",
+                "과학": "bg-amber-50 text-amber-600 border-amber-100",
+                "영어": "bg-emerald-50 text-emerald-600 border-emerald-100",
+                "국어": "bg-rose-50 text-rose-600 border-rose-100"
+            };
+
+            container.innerHTML = filtered.map(note => {
+                const sim = similarProblems[note.id];
+                const reviewBadgeLabels = ["미복습", "1차 완료", "2차 완료", "마스터 완료"];
+                
+                return `
+                    <div class="bg-white rounded-2xl border border-slate-200/60 custom-shadow overflow-hidden grid grid-cols-1 lg:grid-cols-2">
+                        <!-- Left: Original problem -->
+                        <div class="p-6 border-r border-slate-100 space-y-4">
+                            <div class="flex items-center justify-between">
+                                <div class="flex items-center gap-2">
+                                    <span class="px-2 py-0.5 border text-[10px] font-bold rounded-full ${subColors[note.subject]}">${note.subject}</span>
+                                    <h4 class="font-bold text-sm text-slate-800">${note.chapter}</h4>
+                                </div>
+                                <span class="text-[10px] bg-slate-100 px-2 py-0.5 rounded text-slate-500 font-bold">${reviewBadgeLabels[note.reviewStage]}</span>
+                            </div>
+                            <div class="bg-slate-50 p-4 rounded-xl border border-slate-200/50 text-xs leading-relaxed font-medium select-text math-render whitespace-pre-wrap">${note.question}</div>
+                            <div class="flex justify-between items-center text-[10px] text-slate-400">
+                                <span>등록일: ${new Date(note.createdAt).toLocaleDateString()}</span>
+                                <span>난이도: ${"⭐".repeat(note.difficulty)}</span>
+                            </div>
+                        </div>
+
+                        <!-- Right: AI Similar Problem Generation Panel -->
+                        <div class="p-6 bg-slate-50/30 flex flex-col justify-between" id="sim-panel-${note.id}">
+                            ${renderSimilarPanel(note.id, sim)}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            // Apply KaTeX math formula rendering on LaTeX segments
+            renderMathInElement(container, {
+                delimiters: [
+                    {left: '$$', right: '$$', display: true},
+                    {left: '$', right: '$', display: false},
+                    {left: '\\(', right: '\\)', display: false},
+                    {left: '\\[', right: '\\]', display: true}
+                ],
+                throwOnError: false
+            });
+        }
+
+        function renderSimilarPanel(noteId, sim) {
+            if (!sim) {
+                return `
+                    <div class="h-full flex flex-col items-center justify-center text-center p-8 space-y-3">
+                        <i class="fa-solid fa-wand-magic-sparkles text-brand-500 text-3xl"></i>
+                        <h4 class="font-bold text-xs text-slate-800">아직 생성된 유사 문제가 없습니다.</h4>
+                        <p class="text-[10px] text-slate-400 max-w-xs">AI 모델이 오답의 수식적 핵심 키워드를 토대로 쌍둥이 문항을 생성해 드립니다.</p>
+                        <button onclick="generateSimilarProblem('${noteId}')" class="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold rounded-xl transition-all shadow-sm">
+                            유사 문제 생성하기
+                        </button>
+                    </div>
+                `;
+            }
+
+            let inputHtml = "";
+            let feedbackHtml = "";
+            let accordionHtml = "";
+
+            if (sim.userAnswer !== null) {
+                // Already submitted answer
+                feedbackHtml = sim.isCorrect ? 
+                    `<div class="p-3 bg-emerald-50 border border-emerald-100 text-emerald-700 text-xs font-bold rounded-xl mt-2 flex items-center gap-1.5"><i class="fa-solid fa-circle-check"></i> 정답입니다! 아주 잘하셨어요.</div>` : 
+                    `<div class="p-3 bg-rose-50 border border-rose-100 text-rose-700 text-xs font-bold rounded-xl mt-2 flex items-center gap-1.5"><i class="fa-solid fa-circle-xmark"></i> 오답입니다. 다시 한번 풀이에 착수해보세요.</div>`;
+
+                accordionHtml = `
+                    <div class="border border-slate-200 rounded-xl overflow-hidden mt-3">
+                        <button onclick="toggleAccordion('${sim.id}')" class="w-full bg-slate-100 hover:bg-slate-200/50 p-2.5 text-left text-xs font-bold text-slate-600 flex justify-between items-center transition-all">
+                            <span>💡 AI 출제 위원 수식 해설 보기</span>
+                            <i class="fa-solid fa-chevron-down transition-transform duration-200" id="accordion-arrow-${sim.id}"></i>
+                        </button>
+                        <div id="accordion-body-${sim.id}" class="hidden p-4 bg-white text-xs text-slate-700 leading-relaxed whitespace-pre-wrap math-render border-t border-slate-200 select-text">
+                            ${sim.explanation}
+                        </div>
+                    </div>
+                `;
+
+                inputHtml = `
+                    <div class="mt-3 flex gap-2">
+                        <input type="text" disabled value="${sim.userAnswer}" class="flex-1 bg-slate-100 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-700">
+                    </div>
+                    <div class="flex gap-2 mt-4">
+                        <button onclick="retrySimilarProblem('${noteId}')" class="flex-1 py-2 bg-white border border-slate-200 text-slate-600 text-xs font-semibold rounded-xl hover:bg-slate-50 transition-all">다시 풀기</button>
+                        <button onclick="advanceReviewStageDirectly('${noteId}')" class="flex-1 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl transition-all">복습 완료 승인</button>
+                    </div>
+                `;
+            } else {
+                // Waiting for solve
+                inputHtml = `
+                    <div class="mt-3 flex gap-2">
+                        <input type="text" id="solve-input-${noteId}" class="flex-1 bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-brand-500" placeholder="주관식 답안 입력 (예: k<3 또는 10)">
+                        <button onclick="submitSimilarAnswer('${noteId}')" class="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold rounded-xl transition-all">제출</button>
+                    </div>
+                `;
+            }
+
+            return `
+                <div class="space-y-3">
+                    <span class="text-[9px] font-extrabold text-brand-600 tracking-wider block uppercase"><i class="fa-solid fa-wand-magic-sparkles animate-pulse"></i> AI Generated Double Problem</span>
+                    <h4 class="font-bold text-xs text-slate-800 math-render whitespace-pre-wrap select-text leading-relaxed">${sim.question}</h4>
+                    
+                    ${inputHtml}
+                    ${feedbackHtml}
+                    ${accordionHtml}
+                </div>
+            `;
+        }
+
+        // 1.5 seconds loading simulation for similar problem generation
+        function generateSimilarProblem(noteId) {
+            const panel = document.getElementById(`sim-panel-${noteId}`);
+            panel.innerHTML = `
+                <div class="h-full flex flex-col items-center justify-center p-8 space-y-4">
+                    <div class="w-8 h-8 border-4 border-slate-200 border-t-brand-600 rounded-full animate-spin"></div>
+                    <p class="text-[10px] text-slate-400 font-bold">오답 패턴을 분석하여 쌍둥이 문제 생성 중...</p>
+                </div>
+            `;
+
+            setTimeout(() => {
+                const note = notes.find(n => n.id === noteId);
+
+                // Setup templates
+                let simProblem = {
+                    question: "함수 \\(g(x) = x^3 - 3x^2 + kx - 5\\)가 모든 실수 구간에서 극값을 갖도록 하는 실수 \\(k\\)의 값의 범위를 구하시오.",
+                    answer: "k<3",
+                    explanation: "함수 \\(g(x)\\)가 극값을 갖기 위해서는 도함수 \\(g'(x) = 3x^2 - 6x + k = 0\\)이 서로 다른 두 실근을 가져야 합니다. 즉, 판별식 \\(D/4 = (-3)^2 - 3k > 0\\)이어야 합니다.\n\n\\[9 - 3k > 0 \\Rightarrow 3k < 9 \\Rightarrow k < 3\\]\n\n따라서 실수 \\(k\\)의 범위는 \\(k < 3\\)입니다.",
+                    userAnswer: null,
+                    isCorrect: null,
+                    id: "sim_" + Date.now()
+                };
+
+                if (note.subject === "과학") {
+                    simProblem = {
+                        question: "마찰이 없는 곡면에서 질량 \\(2\\text{kg}\\)인 물체가 높이 \\(5\\text{m}\\)에서 정지 상태에서 출발하였다. 바닥에 도달했을 때 물체의 속력은 몇 \\(m/s\\)인가? (단, 중력 가속도 \\(g = 10\\text{m/s}^2\\))",
+                        answer: "10",
+                        explanation: "역학적 에너지 보존 법칙에 의해, 출발 지점에서의 위치 에너지가 바닥에서의 운동 에너지로 전환됩니다.\n\n\\[mgh = \\frac{1}{2}mv^2\\]\n\n양변에서 \\(m\\)을 약분하고 정리하면 \\(v = \\sqrt{2gh}\\)가 됩니다. 주어진 값 \\(g=10\\), \\(h=5\\)를 대입하면:\n\n\\[v = \\sqrt{2 \\times 10 \\times 5} = \\sqrt{100} = 10\\text{m/s}\\]\n\n따라서 정답은 **10**입니다.",
+                        userAnswer: null,
+                        isCorrect: null,
+                        id: "sim_" + Date.now()
+                    };
+                } else if (note.subject === "영어") {
+                    simProblem = {
+                        question: "Choose the word that best fits the blank in the sentence below.\n\n\"The digital age has transformed how we communicate, leading to shorter attention spans. Consequently, educators must remain ____________, integrating new formats to sustain engagement.\"\n\n1) adaptable  2) stubborn  3) passive  4) indifferent",
+                        answer: "1",
+                        explanation: "교육자가 변화하는 환경에 맞춰 새 매체 양식을 결합하고 대처해 나가야 하므로 '적응력 있는'을 뜻하는 **1) adaptable**이 빈칸에 가장 알맞습니다.",
+                        userAnswer: null,
+                        isCorrect: null,
+                        id: "sim_" + Date.now()
+                    };
+                } else if (note.subject === "국어") {
+                    simProblem = {
+                        question: "다음 제시문의 글쓴이 관점으로 가장 적절한 것은?\n\n\"과학 기술의 발전은 삶의 편리함을 낳았으나 인간성 소외 문제를 가져왔다. 과학에 대한 맹신에서 벗어나 과학 기술을 성찰적으로 지휘하고 인문학적 보편 가치와 융화시키는 통합적인 방향 설정이 시급하다.\"\n\n1) 기술 지상주의 지향\n2) 인문학 연구 중단\n3) 과학 기술의 성찰과 인문학 가치 융화\n4) 극단적 원시 회귀 촉구",
+                        answer: "3",
+                        explanation: "제시문에서는 기술의 편리함 뒤에 발생하는 역기능을 지적하며 과학기술의 성찰과 인문학적 성찰의 융화를 역설하고 있으므로 정답은 **3번**입니다.",
+                        userAnswer: null,
+                        isCorrect: null,
+                        id: "sim_" + Date.now()
+                    };
+                }
+
+                similarProblems[noteId] = simProblem;
+                saveToStorage();
+
+                panel.innerHTML = renderSimilarPanel(noteId, simProblem);
+                
+                // Trigger KaTeX formula rendering
+                renderMathInElement(panel, {
+                    delimiters: [
+                        {left: '$$', right: '$$', display: true},
+                        {left: '$', right: '$', display: false},
+                        {left: '\\(', right: '\\)', display: false},
+                        {left: '\\[', right: '\\]', display: true}
+                    ],
+                    throwOnError: false
+                });
+
+                showToast("AI 유사 문제가 성공적으로 생성되었습니다.");
+            }, 1500);
+        }
+
+        function submitSimilarAnswer(noteId) {
+            const inputVal = document.getElementById(`solve-input-${noteId}`).value.trim().replace(/\s+/g, "");
+            if (!inputVal) {
+                alert("답안을 입력해 주세요.");
+                return;
+            }
+
+            const sim = similarProblems[noteId];
+            const isCorrect = inputVal.toLowerCase() === sim.answer.toLowerCase().replace(/\s+/g, "");
+
+            sim.userAnswer = inputVal;
+            sim.isCorrect = isCorrect;
+            saveToStorage();
+
+            if (isCorrect) {
+                showToast("정답입니다! 🎉 실력이 크게 상향되었습니다.");
+                triggerConfetti();
+            } else {
+                showToast("오답입니다. 해설을 검토해 보세요.");
+            }
+
+            const panel = document.getElementById(`sim-panel-${noteId}`);
+            panel.innerHTML = renderSimilarPanel(noteId, sim);
+            
+            renderMathInElement(panel, {
+                delimiters: [
+                    {left: '$$', right: '$$', display: true},
+                    {left: '$', right: '$', display: false},
+                    {left: '\\(', right: '\\)', display: false},
+                    {left: '\\[', right: '\\]', display: true}
+                ],
+                throwOnError: false
+            });
+        }
+
+        function retrySimilarProblem(noteId) {
+            similarProblems[noteId].userAnswer = null;
+            similarProblems[noteId].isCorrect = null;
+            saveToStorage();
+
+            const panel = document.getElementById(`sim-panel-${noteId}`);
+            panel.innerHTML = renderSimilarPanel(noteId, similarProblems[noteId]);
+
+            renderMathInElement(panel, {
+                delimiters: [
+                    {left: '$$', right: '$$', display: true},
+                    {left: '$', right: '$', display: false},
+                    {left: '\\(', right: '\\)', display: false},
+                    {left: '\\[', right: '\\]', display: true}
+                ],
+                throwOnError: false
+            });
+        }
+
+        function advanceReviewStageDirectly(noteId) {
+            const note = notes.find(n => n.id === noteId);
+            if (note.reviewStage < 3) {
+                note.reviewStage++;
+                saveToStorage();
+                showToast(`오답노트 복습 단계가 완료 상태로 전이되었습니다.`);
+                renderNotesList();
+                updateDashboardStats();
+            }
+        }
+
+        function toggleAccordion(simId) {
+            const body = document.getElementById(`accordion-body-${simId}`);
+            const arrow = document.getElementById(`accordion-arrow-${simId}`);
+            if (body.classList.contains('hidden')) {
+                body.classList.remove('hidden');
+                arrow.style.transform = 'rotate(180deg)';
+            } else {
+                body.classList.add('hidden');
+                arrow.style.transform = 'rotate(0deg)';
+            }
+        }
+
+        // --- 8. REVIEW PLANNER (KANBAN) CONTROLS ---
+        function renderKanban() {
+            const cols = [[], [], [], []];
+            notes.forEach(n => {
+                if (n.reviewStage >= 0 && n.reviewStage <= 3) {
+                    cols[n.reviewStage].push(n);
+                }
+            });
+
+            const subColors = {
+                "수학": "bg-violet-50 text-violet-600 border-violet-100",
+                "과학": "bg-amber-50 text-amber-600 border-amber-100",
+                "영어": "bg-emerald-50 text-emerald-600 border-emerald-100",
+                "국어": "bg-rose-50 text-rose-600 border-rose-100"
+            };
+
+            for (let i = 0; i < 4; i++) {
+                document.getElementById(`kb-count-${i}`).innerText = cols[i].length;
+                const colEl = document.getElementById(`kb-col-${i}`);
+                
+                if (cols[i].length === 0) {
+                    colEl.innerHTML = `
+                        <div class="text-center py-8 text-slate-400 text-xs border border-dashed border-slate-200 rounded-xl bg-white">
+                            대기 중인 오답이 없습니다.
+                        </div>
+                    `;
+                } else {
+                    colEl.innerHTML = cols[i].map(note => {
+                        const elapsedDays = Math.floor((Date.now() - new Date(note.createdAt).getTime()) / (24 * 60 * 60 * 1000));
+                        const reviewBadge = isReviewDue(note) ? 
+                            `<span class="text-[9px] bg-rose-100 text-rose-600 font-extrabold px-1.5 py-0.5 rounded animate-pulse">복습 지연!</span>` : "";
+
+                        let actionBtn = "";
+                        if (i < 3) {
+                            actionBtn = `
+                                <div class="mt-3 flex gap-2">
+                                    <button onclick="reviewFromKanban('${note.id}')" class="flex-1 py-1.5 bg-slate-50 border border-slate-200 text-slate-700 text-[10px] font-bold rounded-lg hover:bg-slate-100">풀이</button>
+                                    <button onclick="advanceReviewStageDirectly('${note.id}'); renderKanban();" class="px-2.5 py-1.5 bg-brand-600 hover:bg-brand-700 text-white text-[10px] font-bold rounded-lg"><i class="fa-solid fa-check"></i></button>
+                                </div>
+                            `;
+                        } else {
+                            actionBtn = `
+                                <div class="mt-3 p-1.5 bg-emerald-50 text-emerald-700 border border-emerald-100 text-[9px] font-bold rounded-lg flex items-center justify-between">
+                                    <span>완전 장기기억 안착</span>
+                                    <i class="fa-solid fa-shield-halved"></i>
+                                </div>
+                            `;
+                        }
+
+                        return `
+                            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm hover:shadow transition-shadow">
+                                <div class="flex items-center justify-between gap-1 mb-2">
+                                    <span class="px-2 py-0.5 border text-[9px] font-extrabold rounded-full ${subColors[note.subject]}">${note.subject}</span>
+                                    ${reviewBadge}
+                                </div>
+                                <h4 class="font-bold text-xs text-slate-800 line-clamp-1">${note.chapter}</h4>
+                                <p class="text-[10px] text-slate-400 line-clamp-2 mt-1">${note.question.replace(/[\$\\]/g, "")}</p>
+                                <div class="flex justify-between items-center text-[9px] text-slate-400 mt-3 pt-2.5 border-t border-slate-100">
+                                    <span>등록: ${elapsedDays}일 전</span>
+                                    <span>난이도: ${"⭐".repeat(note.difficulty)}</span>
+                                </div>
+                                ${actionBtn}
+                            </div>
+                        `;
+                    }).join('');
+                }
+            }
+        }
+
+        function reviewFromKanban(noteId) {
+            switchTab('note-list');
+            const note = notes.find(n => n.id === noteId);
+            if (note) {
+                document.getElementById('search-bar').value = note.chapter;
+                renderNotesList();
+            }
+        }
+    </script>
+</body>
+</html>
